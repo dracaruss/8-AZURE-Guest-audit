@@ -1,4 +1,4 @@
-# guest_audit.py — Entra ID Guest & External Collaboration Auditor
+# guest_audit.py - Entra ID Guest & External Collaboration Auditor
 
 **Version:** 1.0.0
 
@@ -33,12 +33,12 @@ python3 guest_audit.py --no-color
 
 The tool runs 6 audit sections:
 
-1. **Guest User Inventory and Lifecycle** — Counts all guest accounts, flags stale guests (90+ days without sign-in), disabled guests still in the directory, and pending invitations.
-2. **Privileged Guest Detection** — Cross-references guest accounts against directory roles to find any guest holding an admin role.
-3. **Guest Group and Application Ownership** — Checks whether guests own groups or applications, which gives external identities control over internal resources.
-4. **Guest Directory Access Level** — Reads the authorization policy to determine whether guests get member-like, limited, or restricted directory access.
-5. **Guest Invitation Policy** — Checks who can invite guests: everyone, all members, or only admins and Guest Inviters.
-6. **Cross-Tenant Access and MFA Trust** — Checks whether the tenant blindly trusts MFA and device claims from all external organizations, and lists partner-specific overrides.
+1. **Guest User Inventory and Lifecycle** - Counts all guest accounts, flags stale guests (90+ days without sign-in), disabled guests still in the directory, and pending invitations.
+2. **Privileged Guest Detection** - Cross-references guest accounts against directory roles to find any guest holding an admin role.
+3. **Guest Group and Application Ownership** - Checks whether guests own groups or applications, which gives external identities control over internal resources.
+4. **Guest Directory Access Level** - Reads the authorization policy to determine whether guests get member-like, limited, or restricted directory access.
+5. **Guest Invitation Policy** - Checks who can invite guests: everyone, all members, or only admins and Guest Inviters.
+6. **Cross-Tenant Access and MFA Trust** - Checks whether the tenant blindly trusts MFA and device claims from all external organizations, and lists partner-specific overrides.
 
 After the individual sections, the tool compiles cross-section conclusions that chain findings together.
 
