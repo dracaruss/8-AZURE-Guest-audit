@@ -8,7 +8,7 @@ Requires: Azure CLI logged in with appropriate Graph API permissions.
 Outputs: single CSV + single TXT report + findings report.
 """
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 import subprocess, json, sys, os, csv, argparse
 from datetime import datetime, timezone, timedelta
@@ -180,7 +180,7 @@ def fetch_all(verbose):
     guest_ownership = {}
     for gid in sample:
         owned = graph(
-            f"/users/{gid}/ownedObjects?$select=id,displayName,@odata.type",
+            f"/users/{gid}/ownedObjects?$select=id,displayName",
             verbose)
         if owned:
             guest_ownership[gid] = owned
