@@ -8,7 +8,7 @@ Requires: Azure CLI logged in with appropriate Graph API permissions.
 Outputs: single CSV + single TXT report + findings report.
 """
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 import subprocess, json, sys, os, csv, argparse
 from datetime import datetime, timezone, timedelta
@@ -272,8 +272,12 @@ def a01_guest_inventory(d, verbose):
             target="; ".join(stale),
             evidence=f"signInActivity.lastSignInDateTime older than "
                      f"{stale_days} days",
-            rec="Review each stale guest with the business owner. Remove "
-                "guests whose business need has ended."))
+            rec="Portal: Entra admin center > Identity > Users > select "
+                "each guest > Review access. CLI: az rest --method DELETE "
+                "--url 'https://graph.microsoft.com/v1.0/users/{userId}' "
+                "for each guest whose business need has ended. Implement "
+                "recurring access reviews via Identity Governance > "
+                "Access Reviews."))
 
     if has_signin and never_signed_in:
         findings.append(Finding(1, "LOW",
@@ -281,8 +285,11 @@ def a01_guest_inventory(d, verbose):
             f"These accounts were invited but never used.",
             target="; ".join(never_signed_in),
             evidence="signInActivity is null (no recorded sign-in)",
-            rec="Confirm whether these invitations are still needed. "
-                "Remove accounts that were never claimed."))
+            rec="Portal: Entra admin center > Identity > Users > filter "
+                "by User type = Guest, sort by last sign-in. Delete "
+                "unclaimed accounts. CLI: az rest --method DELETE --url "
+                "'https://graph.microsoft.com/v1.0/users/{userId}' for "
+                "each unclaimed guest."))
 
     if disabled:
         findings.append(Finding(1, "LOW",
@@ -292,8 +299,10 @@ def a01_guest_inventory(d, verbose):
             f"assignments.",
             target="; ".join(disabled),
             evidence="accountEnabled = false",
-            rec="Delete disabled guest accounts that no longer need to "
-                "exist in the directory."))
+            rec="Portal: Entra admin center > Identity > Users > filter "
+                "by User type = Guest and Account enabled = No. Delete "
+                "accounts no longer needed. CLI: az rest --method DELETE "
+                "--url 'https://graph.microsoft.com/v1.0/users/{userId}'."))
 
     if pending:
         findings.append(Finding(1, "INFO",
@@ -352,10 +361,14 @@ def a02_privileged_guests(d, verbose):
             f"a compromised partner account.",
             target="; ".join(priv_guests),
             evidence="Guest userType found in directoryRoles membership",
-            rec="Remove admin role assignments from guest accounts "
-                "unless there is a documented and approved business "
-                "justification. Use PIM with time-limited activation "
-                "if admin access is genuinely required."))
+            rec="Portal: Entra admin center > Identity > Roles & admins "
+                "> select the role > remove the guest account. If admin "
+                "access is genuinely required, use Privileged Identity "
+                "Management (PIM) for time-limited activation: Identity "
+                "Governance > PIM > Entra roles > assign eligible (not "
+                "active) role. CLI: az rest --method DELETE --url "
+                "'https://graph.microsoft.com/v1.0/directoryRoles/"
+                "{roleId}/members/{guestId}/$ref'."))
     else:
         findings.append(Finding(2, "INFO",
             "No guest accounts hold privileged directory roles.",
@@ -410,9 +423,12 @@ def a03_guest_ownership(d, verbose):
             f"resources that group grants.",
             target="; ".join(group_owners),
             evidence="ownedObjects includes microsoft.graph.group",
-            rec="Transfer group ownership to an internal account. If "
-                "the guest must remain an owner, document the "
-                "justification."))
+            rec="Portal: Entra admin center > Identity > Groups > "
+                "select the group > Owners > remove the guest and add "
+                "an internal account. CLI: az rest --method DELETE "
+                "--url 'https://graph.microsoft.com/v1.0/groups/"
+                "{groupId}/owners/{guestId}/$ref', then add the "
+                "internal owner with --method POST."))
 
     if app_owners:
         findings.append(Finding(3, "HIGH",
@@ -424,9 +440,13 @@ def a03_guest_ownership(d, verbose):
             target="; ".join(app_owners),
             evidence="ownedObjects includes microsoft.graph.application "
                      "or servicePrincipal",
-            rec="Transfer application ownership to an internal account. "
-                "Review the application's permissions for excessive "
-                "access."))
+            rec="Portal: Entra admin center > Identity > Applications > "
+                "App registrations > select the app > Owners > remove "
+                "the guest and add an internal account. Also review the "
+                "app's API permissions under Manage > API permissions. "
+                "CLI: az rest --method DELETE --url "
+                "'https://graph.microsoft.com/v1.0/applications/"
+                "{appId}/owners/{guestId}/$ref'."))
 
     if not group_owners and not app_owners:
         findings.append(Finding(3, "INFO",
@@ -473,8 +493,14 @@ def a04_guest_access_level(d, verbose):
             "organization.",
             evidence=f"guestUserRoleId = {role_id} "
                      f"(same as member users)",
-            rec="Change guest user access to 'Limited access' or "
-                "'Most restricted' in External Identities settings."))
+            rec="Portal: Entra admin center > Identity > External "
+                "Identities > External collaboration settings > "
+                "Guest user access > change to 'Guest users have "
+                "limited access' or 'Guest user access is restricted'. "
+                "CLI: az rest --method PATCH --url "
+                "'https://graph.microsoft.com/v1.0/policies/"
+                "authorizationPolicy' --body '{\"guestUserRoleId\":"
+                "\"10dae51f-b6af-4016-8d66-8c2a99b929b3\"}'."))
     elif role_id == LIMITED:
         findings.append(Finding(4, "INFO",
             "Guest users have limited directory access. Guests can see "
@@ -495,9 +521,10 @@ def a04_guest_access_level(d, verbose):
             f"admin center.",
             evidence=f"guestUserRoleId = {role_id} "
                      f"(not a standard value)",
-            rec="Review the guest access setting in External "
-                "Identities and confirm it matches the intended "
-                "policy."))
+            rec="Portal: Entra admin center > Identity > External "
+                "Identities > External collaboration settings > "
+                "Guest user access. Verify the value matches your "
+                "intended policy."))
 
     return findings
 
@@ -524,9 +551,15 @@ def a05_invitation_policy(d, verbose):
             "malicious guest can bring in additional external identities "
             "without admin approval.",
             evidence="allowInvitesFrom = everyone",
-            rec="Restrict guest invitations to admins and users in the "
-                "Guest Inviter role. At minimum, prevent existing "
-                "guests from inviting other guests."))
+            rec="Portal: Entra admin center > Identity > External "
+                "Identities > External collaboration settings > "
+                "Guest invite settings > change to 'Only users assigned "
+                "to specific admin roles can invite guest users' or "
+                "'Admins and users in the guest inviter role can invite'. "
+                "CLI: az rest --method PATCH --url "
+                "'https://graph.microsoft.com/v1.0/policies/"
+                "authorizationPolicy' --body '{\"allowInvitesFrom\":"
+                "\"adminsAndGuestInviters\"}'."))
     elif allow in ("adminsguestinvitersandallmembers",
                    "adminsandguestinvitersandallmembers"):
         findings.append(Finding(5, "MEDIUM",
@@ -535,8 +568,13 @@ def a05_invitation_policy(d, verbose):
             "account can bring external identities into the tenant.",
             evidence=f"allowInvitesFrom = "
                      f"{authz.get('allowInvitesFrom', '')}",
-            rec="Consider restricting invitations to admins and the "
-                "Guest Inviter role for tighter governance."))
+            rec="Portal: Entra admin center > Identity > External "
+                "Identities > External collaboration settings > "
+                "Guest invite settings > change to 'Admins and users "
+                "in the guest inviter role can invite'. CLI: az rest "
+                "--method PATCH --url 'https://graph.microsoft.com/"
+                "v1.0/policies/authorizationPolicy' --body "
+                "'{\"allowInvitesFrom\":\"adminsAndGuestInviters\"}'."))
     elif allow in ("adminsandguestinviters",
                    "adminsguestinviters"):
         findings.append(Finding(5, "INFO",
@@ -605,10 +643,16 @@ def a06_cross_tenant_trust(d, verbose):
                      f"isCompliantDeviceAccepted={compliant_trusted}, "
                      f"isHybridAzureADJoinedDeviceAccepted="
                      f"{hybrid_trusted}",
-            rec="Trust external MFA and device claims only for "
-                "specific approved partner tenants, not as a blanket "
-                "default. Move trust settings from the default policy "
-                "to individual partner configurations."))
+            rec="Portal: Entra admin center > Identity > External "
+                "Identities > Cross-tenant access settings > Default "
+                "settings > Inbound > Trust settings > uncheck 'Trust "
+                "multi-factor authentication from Microsoft Entra "
+                "tenants'. Then for each approved partner, go to "
+                "Organizational settings > Add organization > configure "
+                "inbound trust per partner. CLI: az rest --method PATCH "
+                "--url 'https://graph.microsoft.com/v1.0/policies/"
+                "crossTenantAccessPolicy/default' --body "
+                "'{\"inboundTrust\":{\"isMfaAccepted\":false}}'."))
     else:
         findings.append(Finding(6, "INFO",
             "The default cross-tenant policy does not trust MFA or "
@@ -689,6 +733,7 @@ def compile_conclusions(all_findings):
 
     # 1: Privileged guests + member-like access
     if has_priv and has_member_access:
+        priv_names = _targets_for(all_findings, 2, {"HIGH", "CRITICAL"})
         conclusions.append(Finding(0, "CRITICAL",
             "Guest accounts hold privileged admin roles AND guests have "
             "member-like directory access. An attacker who compromises "
@@ -696,27 +741,38 @@ def compile_conclusions(all_findings):
             "guest accounts with admin roles can modify tenant "
             "configuration. This combination gives external identities "
             "the same effective access as internal administrators.",
-            target=_targets_for(all_findings, 2, {"HIGH", "CRITICAL"}),
+            target=priv_names,
             evidence=(
-                f"Section 2: {_evidence_for(all_findings, 2, {'HIGH', 'CRITICAL'})}. "
-                f"Section 4: {_evidence_for(all_findings, 4, {'HIGH', 'CRITICAL'})}"),
-            rec="Remove admin roles from guest accounts and restrict "
-                "guest directory access immediately."))
+                f"Privileged guest(s): {priv_names or 'see Section 2 output'}. "
+                f"guestUserRoleId is set to member-like access "
+                f"(a0b1b346-4d3e-4e8b-98f8-753987be4970) in the "
+                f"authorization policy"),
+            rec="Portal: Entra admin center > Identity > Roles & admins "
+                "> remove guests from admin roles. Then Identity > "
+                "External Identities > External collaboration settings "
+                "> Guest user access > change to 'Limited access'. "
+                "See individual finding remediations for CLI commands."))
 
     # 2: Open invitations + stale guests = guest sprawl
     if has_open_invite and has_stale:
+        stale_names = _targets_for(all_findings, 1, {"MEDIUM"})
+        stale_desc = _evidence_for(all_findings, 1, {"MEDIUM"})
         conclusions.append(Finding(0, "HIGH",
             "Guest invitations are broadly permitted AND stale guest "
             "accounts already exist. Without invitation restrictions "
             "and lifecycle management, the number of unreviewed "
             "external identities will continue to grow, increasing "
             "the attack surface over time.",
-            target=_targets_for(all_findings, 1, {"MEDIUM"}),
+            target=stale_names,
             evidence=(
-                f"Section 1: {_evidence_for(all_findings, 1, {'MEDIUM'})}. "
-                f"Section 5: {_evidence_for(all_findings, 5, {'HIGH', 'MEDIUM'})}"),
-            rec="Restrict guest invitations to the Guest Inviter role "
-                "and implement a quarterly guest access review."))
+                f"allowInvitesFrom is set to a permissive value in the "
+                f"authorization policy. {stale_desc}"),
+            rec="Portal: Entra admin center > Identity > External "
+                "Identities > External collaboration settings > "
+                "restrict Guest invite settings. Then set up recurring "
+                "access reviews via Identity Governance > Access Reviews "
+                "> New access review > scope to Guest users. "
+                "See individual finding remediations for CLI commands."))
 
     # 3: Trusted external MFA + open invitations
     if has_mfa_trust and has_open_invite:
@@ -727,14 +783,20 @@ def compile_conclusions(all_findings):
             "organization's MFA, which this tenant does not audit or "
             "control.",
             evidence=(
-                f"Section 5: {_evidence_for(all_findings, 5, {'HIGH', 'MEDIUM'})}. "
-                f"Section 6: {_evidence_for(all_findings, 6, {'MEDIUM'})}"),
-            rec="Move MFA trust from the default policy to "
-                "partner-specific configurations for approved tenants "
-                "only."))
+                "allowInvitesFrom is set to a permissive value and "
+                "inboundTrust.isMfaAccepted is true in the default "
+                "cross-tenant access policy. Any invited guest's home "
+                "tenant MFA satisfies this tenant's MFA requirements "
+                "without verification"),
+            rec="Portal: Entra admin center > Identity > External "
+                "Identities > Cross-tenant access settings > Default "
+                "settings > disable MFA trust. Then restrict guest "
+                "invite settings in External collaboration settings. "
+                "See individual finding remediations for CLI commands."))
 
     # 4: Guest app ownership = privilege escalation path
     if has_app_owners:
+        app_names = _targets_for(all_findings, 3, {"HIGH"})
         conclusions.append(Finding(0, "HIGH",
             "Guest accounts own applications in this tenant. An "
             "application owner can add credentials to the app and use "
@@ -742,11 +804,17 @@ def compile_conclusions(all_findings):
             "escalate privileges, effectively using the app as a "
             "backdoor that persists even if the guest's direct access "
             "is revoked.",
-            target=_targets_for(all_findings, 3, {"HIGH"}),
-            evidence=f"Section 3: "
-                     f"{_evidence_for(all_findings, 3, {'HIGH'})}",
-            rec="Transfer application ownership to internal accounts "
-                "and review the application's API permissions."))
+            target=app_names,
+            evidence=(
+                f"Graph API /users/{{id}}/ownedObjects returned "
+                f"application objects owned by guest accounts: "
+                f"{app_names or 'see Section 3 output'}"),
+            rec="Portal: Entra admin center > Identity > Applications "
+                "> App registrations > select each affected app > "
+                "Owners > remove the guest and add an internal owner. "
+                "Also review API permissions under the app's Manage > "
+                "API permissions. See individual finding remediations "
+                "for CLI commands."))
 
     return conclusions
 
